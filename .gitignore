@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+*.log
+__pycache__/
+.venv/
+evidencias/local/
+evidencias/capturas/*
+!evidencias/capturas/.gitkeep

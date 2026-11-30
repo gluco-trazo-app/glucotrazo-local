@@ -1,0 +1,8 @@
+# Un perfil selecciona servicios, no cambia variables de otro servicio.
+# Uso: docker compose -f docker-compose.yml -f docker-compose.prediccion.yml --profile prediccion up -d --build --wait
+services:
+  api:
+    environment:
+      PREDICCION_URL: http://prediccion:8005
+    depends_on:
+      prediccion: {condition: service_healthy}

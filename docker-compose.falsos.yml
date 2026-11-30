@@ -1,0 +1,28 @@
+# Solo desarrollo. !override requiere Docker Compose >= 2.24.4.
+services:
+  comidas:
+    build: !override
+      context: ./falsos
+    command: [python, /opt/falsos/arrancar.py, comidas, '8002']
+    environment:
+      GLUCOTRAZO_FAKE_TOKEN: ${A2A_TOKEN_ORQUESTADOR:?Genera los tokens}
+  glucosa:
+    build: !override
+      context: ./falsos
+    command: [python, /opt/falsos/arrancar.py, glucosa, '8003']
+    environment:
+      GLUCOTRAZO_FAKE_TOKEN: ${A2A_TOKEN_ORQUESTADOR:?Genera los tokens}
+  analista:
+    build: !override
+      context: ./falsos
+    command: [python, /opt/falsos/arrancar.py, analista, '8004']
+    depends_on: !override {}
+    environment:
+      GLUCOTRAZO_FAKE_TOKEN: ${A2A_TOKEN_ORQUESTADOR:?Genera los tokens}
+  orquestador:
+    build: !override
+      context: ./falsos
+    command: [python, /opt/falsos/arrancar.py, orquestador, '8001']
+    depends_on: !override {}
+    environment:
+      GLUCOTRAZO_FAKE_TOKEN: ${A2A_TOKEN_TELEGRAM:?Genera los tokens}

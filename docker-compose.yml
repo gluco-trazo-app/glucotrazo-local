@@ -1,0 +1,142 @@
+name: glucotrazo
+
+x-python: &python
+  env_file: .env
+  restart: unless-stopped
+  networks: [interna, externa]
+
+x-health: &health
+  interval: 15s
+  timeout: 5s
+  retries: 10
+  start_period: 45s
+
+x-agent-health: &agent-health
+  <<: *health
+  test: [CMD, python, -c, "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ['PORT']+'/health',timeout=3)"]
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: glucotrazo
+      POSTGRES_USER: glucotrazo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Ejecuta bash scripts/generar_tokens.sh}
+    networks: [interna]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      <<: *health
+      test: [CMD-SHELL, "pg_isready -U glucotrazo -d glucotrazo"]
+
+  api:
+    <<: *python
+    build: ../glucotrazo-api
+    environment:
+      HOST: 0.0.0.0
+      PORT: '8000'
+      DATABASE_URL: postgresql+psycopg://glucotrazo:${POSTGRES_PASSWORD}@db:5432/glucotrazo
+      WEB_URL: ${WEB_URL:-http://localhost:8080}
+      PREDICCION_URL: ''
+    ports: ['127.0.0.1:8000:8000']
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      <<: *health
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health',timeout=3)"]
+
+  comidas:
+    <<: *python
+    build: ../agente-comidas
+    environment:
+      HOST: 0.0.0.0
+      PORT: '8002'
+      AGENT_URL: http://comidas:8002
+    healthcheck: *agent-health
+
+  glucosa:
+    <<: *python
+    build: ../agente-glucosa
+    environment:
+      HOST: 0.0.0.0
+      PORT: '8003'
+      AGENT_URL: http://glucosa:8003
+    healthcheck: *agent-health
+
+  analista:
+    <<: *python
+    build: ../agente-analista
+    environment:
+      HOST: 0.0.0.0
+      PORT: '8004'
+      AGENT_URL: http://analista:8004
+      API_URL: http://api:8000/api/v1
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck: *agent-health
+
+  orquestador:
+    <<: *python
+    build: ../agente-orquestador
+    environment:
+      HOST: 0.0.0.0
+      PORT: '8001'
+      AGENT_URL: http://orquestador:8001
+      API_URL: http://api:8000/api/v1
+      URL_COMIDAS: http://comidas:8002
+      URL_GLUCOSA: http://glucosa:8003
+      URL_ANALISTA: http://analista:8004
+    depends_on:
+      api: {condition: service_healthy}
+      comidas: {condition: service_healthy}
+      glucosa: {condition: service_healthy}
+      analista: {condition: service_healthy}
+    healthcheck: *agent-health
+
+  telegram:
+    <<: *python
+    build: ../glucotrazo-telegram
+    environment:
+      API_URL: http://api:8000/api/v1
+      URL_ORQUESTADOR: http://orquestador:8001
+      MODO: polling
+    depends_on:
+      api: {condition: service_healthy}
+      orquestador: {condition: service_healthy}
+    healthcheck:
+      <<: *health
+      test: [CMD, python, -m, app.latido, --verificar]
+
+  web:
+    build:
+      context: ../glucotrazo-web
+      args:
+        VITE_API_URL: http://localhost:8000/api/v1
+    restart: unless-stopped
+    environment:
+      PORT: '8080'
+      API_ORIGIN: http://localhost:8000
+    networks: [externa]
+    ports: ['127.0.0.1:8080:8080']
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      <<: *health
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/health']
+
+  prediccion:
+    build: ../glucotrazo-prediccion
+    restart: unless-stopped
+    profiles: [prediccion]
+    networks: [interna]
+    environment:
+      HOST: 0.0.0.0
+      PORT: '8005'
+      PREDICCION_TOKEN: ${PREDICCION_TOKEN:?Genera los tokens}
+    healthcheck: *agent-health
+
+networks:
+  interna: {internal: true}
+  externa: {driver: bridge}
+volumes:
+  pgdata:

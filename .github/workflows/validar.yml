@@ -1,0 +1,22 @@
+name: Validar integración
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  configuracion:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Sintaxis y herramientas
+        run: |
+          for archivo in scripts/*.sh; do bash -n "$archivo"; done
+          shellcheck -S warning -x scripts/*.sh
+          python -m unittest discover -s tests -v
+      - name: Configuración sin servicios externos
+        run: |
+          bash scripts/generar_tokens.sh
+          python scripts/validar_compose.py
+          bash scripts/buscar_secretos.sh --solo-local
